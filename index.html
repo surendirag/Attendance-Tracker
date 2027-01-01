@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StaffAttend — Daily Attendance Tracker</title>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Staff lines visual styling for the landscape recorder */
+    .staff-surface {
+      background-image:
+        repeating-linear-gradient(
+          to bottom,
+          transparent 0px,
+          transparent 23px,
+          rgba(15, 23, 42, 0.14) 23px,
+          rgba(15, 23, 42, 0.14) 24.5px
+        );
+      background-position: 0 18px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .staff-surface {
+        background-image:
+          repeating-linear-gradient(
+            to bottom,
+            transparent 0px,
+            transparent 23px,
+            rgba(226, 232, 240, 0.16) 23px,
+            rgba(226, 232, 240, 0.16) 24.5px
+          );
+      }
+    }
+
+    .course-chip {
+      touch-action: none;
+      user-select: none;
+      transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+    }
+    .course-chip:active {
+      transform: scale(0.97);
+    }
+    .staff-slot.drag-over {
+      outline: 2px dashed #4f46e5;
+      outline-offset: -2px;
+      background-color: rgba(79, 70, 229, 0.08);
+    }
+  </style>
+</head>
+
+<body class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased">
+  <!-- App Shell -->
+  <div id="app" class="min-h-screen flex flex-col">
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <button id="brandHomeBtn" type="button" class="flex items-center gap-2.5 text-left rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-sm">
+            ♪
+          </div>
+          <div>
+            <div class="text-sm sm:text-base font-bold leading-tight">StaffAttend</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">Local IndexedDB • Zero Keys</div>
+          </div>
+        </button>
+
+        <nav class="flex items-center gap-1.5 sm:gap-2">
+          <button data-nav="home" class="nav-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition">Home</button>
+          <button data-nav="record" class="nav-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition">Record Today</button>
+          <button data-nav="records" class="nav-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition">See So Far</button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- In-App Reminder Banner (Fallback & Quick Prompt) -->
+    <div id="reminderBanner" class="hidden bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800/70">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+        <div class="flex items-center gap-2 text-amber-900 dark:text-amber-200">
+          <span class="font-semibold">⏰ Daily Reminder:</span>
+          <span id="reminderBannerText">Time to record today's attendance.</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="bannerRecordBtn" type="button" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium">
+            Record Now
+          </button>
+          <button id="bannerDismissBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-amber-800 dark:text-amber-200 hover:bg-amber-200/60 dark:hover:bg-amber-900/60">
+            Dismiss
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification Area -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <!-- ==================== HOME VIEW ==================== -->
+      <section id="view-home" class="space-y-6">
+        <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm">
+          <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+            <div class="space-y-2">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                <span id="todayStatusDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <span id="todayStatusLabel">Today's attendance not recorded yet</span>
+              </div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Attendance, on the staff.</h1>
+              <p class="text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-2xl">
+                Format: <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-xs">[date, course, attended/not]</code>.
+                Stored locally in IndexedDB (with localStorage fallback) and exportable to CSV/XLS anytime.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap gap-3">
+              <button id="homeRecordBtn" type="button" class="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm transition">
+                Record Today
+              </button>
+              <button id="homeSeeBtn" type="button" class="px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 font-semibold transition">
+                See So Far
+              </button>
+              <button id="homeExportCsvBtn" type="button" class="px-4 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 font-medium transition">
+                Export CSV
+              </button>
+            </div>
+          </div>
+
+          <!-- Stats Row -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mt-7">
+            <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-200/70 dark:border-slate-700/60">
+              <div class="text-xs text-slate-500 dark:text-slate-400">Total Records</div>
+              <div id="statTotal" class="text-2xl font-bold mt-1">0</div>
+            </div>
+            <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-200/70 dark:border-slate-700/60">
+              <div class="text-xs text-slate-500 dark:text-slate-400">Attended</div>
+              <div id="statAttended" class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">0</div>
+            </div>
+            <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-200/70 dark:border-slate-700/60">
+              <div class="text-xs text-slate-500 dark:text-slate-400">Attendance Rate</div>
+              <div id="statRate" class="text-2xl font-bold mt-1">0%</div>
+            </div>
+            <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-200/70 dark:border-slate-700/60">
+              <div class="text-xs text-slate-500 dark:text-slate-400">Courses</div>
+              <div id="statCourses" class="text-2xl font-bold mt-1">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Two-Column Home Grid: Course Setup + Daily Notification Settings -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Course Setup -->
+          <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-bold">Course Setup</h2>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Add or remove courses used in the drag-and-drop staff.</p>
+              </div>
+              <button id="resetCoursesBtn" type="button" class="text-xs px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">
+                Defaults
+              </button>
+            </div>
+
+            <form id="addCourseForm" class="flex flex-wrap sm:flex-nowrap gap-2">
+              <input id="courseNameInput" type="text" required placeholder="e.g., Linear Algebra"
+                class="flex-1 min-w-[160px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <input id="courseColorInput" type="color" value="#4f46e5" title="Course color"
+                class="w-12 h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer p-1" />
+              <button type="submit" class="px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white text-sm font-semibold hover:opacity-95">
+                Add
+              </button>
+            </form>
+
+            <div id="courseListHome" class="flex flex-wrap gap-2 pt-1"></div>
+          </div>
+
+          <!-- Daily Reminder Settings -->
+          <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-lg font-bold">Daily Notification (1:00 PM)</h2>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                  Local browser alert while open/active, plus in-app banner fallback.
+                </p>
+              </div>
+              <span id="notifPermBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800">
+                Checking…
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="flex items-center justify-between gap-3 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+                <span class="text-sm font-medium">Enable daily alert</span>
+                <input id="notifEnabledInput" type="checkbox" class="w-4 h-4 accent-indigo-600" />
+              </label>
+
+              <label class="flex items-center justify-between gap-3 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+                <span class="text-sm font-medium">Time (24h)</span>
+                <input id="notifTimeInput" type="time" class="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
+              </label>
+            </div>
+
+            <label class="flex items-center gap-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 cursor-pointer">
+              <input id="notifEvenIfRecordedInput" type="checkbox" class="w-4 h-4 accent-indigo-600 rounded" />
+              <span>Notify even if today's attendance is already recorded</span>
+            </label>
+
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button id="requestPermBtn" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold">
+                Allow Notifications
+              </button>
+              <button id="testNotifBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-medium">
+                Test Alert
+              </button>
+              <span id="storageBackendBadge" class="ml-auto self-center text-[11px] text-slate-500 dark:text-slate-400"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== RECORD TODAY VIEW ==================== -->
+      <section id="view-record" class="hidden space-y-5">
+        <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 class="text-xl sm:text-2xl font-extrabold">Record Today — Staff View</h1>
+              <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Drag a course onto the staff (or tap a course, then tap a slot). Click a placed block to toggle <strong>Attended / Not</strong>.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="recordDateInput" type="date"
+                class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
+              <button id="addSlotBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium">
+                + Slot
+              </button>
+              <button id="removeSlotBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium">
+                − Slot
+              </button>
+              <button id="clearStaffBtn" type="button" class="px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-sm font-medium">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- Course Palette -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Course Palette (drag or tap to select)</span>
+              <span id="selectedCourseHint" class="font-medium text-indigo-600 dark:text-indigo-400"></span>
+            </div>
+            <div id="coursePalette" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <!-- Landscape Staff Row -->
+          <div class="overflow-x-auto pb-2">
+            <div id="staffRow" class="staff-surface min-w-[680px] rounded-2xl border border-slate-300/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex items-center gap-3"></div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="text-xs text-slate-500 dark:text-slate-400">
+              Tip: Green/solid border = <strong>Attended</strong>, dashed/muted = <strong>Not Attended</strong>.
+            </div>
+            <button id="saveStaffBtn" type="button" class="px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm transition">
+              Done &amp; Save Records
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SEE SO FAR VIEW ==================== -->
+      <section id="view-records" class="hidden space-y-5">
+        <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 class="text-xl sm:text-2xl font-extrabold">See So Far</h1>
+              <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Add, edit, delete, import, or export your attendance database.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="exportCsvBtn" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold">
+                Export CSV
+              </button>
+              <button id="exportXlsBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-medium">
+                Export XLS
+              </button>
+              <label class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-medium cursor-pointer">
+                Import CSV
+                <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Manual Add Record Form -->
+          <form id="manualRecordForm" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60">
+            <input id="manualDate" type="date" required class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
+            <input id="manualCourse" type="text" required list="courseDatalist" placeholder="Course name"
+              class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
+            <datalist id="courseDatalist"></datalist>
+            <select id="manualStatus" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm">
+              <option value="attended">Attended</option>
+              <option value="not_attended">Not Attended</option>
+            </select>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-sm font-semibold">
+              + Add Record
+            </button>
+          </form>
+
+          <!-- Filters -->
+          <div class="flex flex-wrap gap-2.5">
+            <input id="filterQuery" type="search" placeholder="Filter by course or date…"
+              class="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
+            <select id="filterStatus" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm">
+              <option value="all">All Statuses</option>
+              <option value="attended">Attended</option>
+              <option value="not_attended">Not Attended</option>
+            </select>
+            <button id="clearAllRecordsBtn" type="button" class="px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-sm font-medium">
+              Delete All
+            </button>
+          </div>
+
+          <!-- Table -->
+          <div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500 dark:text-slate-400">
+                <tr>
+                  <th class="py-3 px-4">Date</th>
+                  <th class="py-3 px-4">Course</th>
+                  <th class="py-3 px-4">Status</th>
+                  <th class="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="recordsTableBody" class="divide-y divide-slate-200 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    /**
+     * StaffAttend - Local-only Attendance Tracker
+     * Primary DB: IndexedDB (`staffattend_db_v1`) with object stores: courses, records, meta.
+     * Secondary mirror/fallback & one-way migration source: localStorage.
+     * Zero external API keys or telemetry.
+     */
+    const STORAGE_KEYS = {
+      courses: 'staffattend_courses_v1',
+      records: 'staffattend_records_v1',
+      slots: 'staffattend_slots_v1',
+      notifSettings: 'staffattend_notif_settings_v1',
+      lastNotifiedDate: 'staffattend_last_notified_date_v1',
+    };
+
+    const IDB_CONFIG = {
+      name: 'staffattend_db_v1',
+      version: 1,
+      stores: {
+        courses: 'courses',
+        records: 'records',
+        meta: 'meta',
+      },
+    };
+
+    const DEFAULT_COURSES = [
+      { id: 'c-math', name: 'Mathematics', color: '#4f46e5' },
+      { id: 'c-phys', name: 'Physics', color: '#0ea5e9' },
+      { id: 'c-cs', name: 'Computer Science', color: '#10b981' },
+      { id: 'c-hist', name: 'History', color: '#f59e0b' },
+    ];
+
+    const DEFAULT_NOTIF_SETTINGS = {
+      enabled: true,
+      time: '13:00',
+      notifyEvenIfRecorded: false,
+    };
+
+    const state = {
+      view: 'home',
+      courses: [],
+      records: [],
+      slotCount: 6,
+      staff: [],
+      selectedCourseId: null,
+      draggedCourseId: null,
+      notifSettings: { ...DEFAULT_NOTIF_SETTINGS },
+      lastNotifiedDate: '',
+      schedulerIntervalId: null,
+      swRegistration: null,
+      db: null,
+      idbAvailable: false,
+    };
+
+    // ==================== UTILITIES ====================
+    function todayISO() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    function uid(prefix = 'id') {
+      return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function showToast(message, tone = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900',
+        success: 'bg-emerald-600 text-white',
+        warn: 'bg-amber-600 text-white',
+        error: 'bg-rose-600 text-white',
+      };
+      el.className = `pointer-events-auto px-4 py-3 rounded-2xl text-sm font-medium shadow-lg ${colors[tone] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    // ==================== INDEXEDDB LAYER ====================
+    function openAttendanceDB() {
+      return new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') return resolve(null);
+        try {
+          const req = indexedDB.open(IDB_CONFIG.name, IDB_CONFIG.version);
+          req.onupgradeneeded = (event) => {
+            const db = event.target.result;
+            if (!db.objectStoreNames.contains(IDB_CONFIG.stores.courses)) {
+              db.createObjectStore(IDB_CONFIG.stores.courses, { keyPath: 'id' });
+            }
+            if (!db.objectStoreNames.contains(IDB_CONFIG.stores.records)) {
+              const recStore = db.createObjectStore(IDB_CONFIG.stores.records, { keyPath: 'id' });
+              recStore.createIndex('date', 'date', { unique: false });
+              recStore.createIndex('course', 'course', { unique: false });
+            }
+            if (!db.objectStoreNames.contains(IDB_CONFIG.stores.meta)) {
+              db.createObjectStore(IDB_CONFIG.stores.meta, { keyPath: 'key' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    function idbGetAll(storeName) {
+      return new Promise((resolve) => {
+        if (!state.db) return resolve(null);
+        try {
+          const tx = state.db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    function idbGetMeta(key) {
+      return new Promise((resolve) => {
+        if (!state.db) return resolve(null);
+        try {
+          const tx = state.db.transaction(IDB_CONFIG.stores.meta, 'readonly');
+          const req = tx.objectStore(IDB_CONFIG.stores.meta).get(key);
+          req.onsuccess = () => resolve(req.result ? req.result.value : null);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    function idbSetMeta(key, value) {
+      if (!state.db) return;
+      try {
+        const tx = state.db.transaction(IDB_CONFIG.stores.meta, 'readwrite');
+        tx.objectStore(IDB_CONFIG.stores.meta).put({ key, value });
+      } catch {}
+    }
+
+    function idbReplaceAll(storeName, items) {
+      if (!state.db) return;
+      try {
+        const tx = state.db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        store.clear();
+        for (const item of items) store.put(item);
+      } catch {}
+    }
+
+    // ==================== STORAGE & MIGRATION ====================
+    function loadStateFromLocalStorage() {
+      try {
+        const rawCourses = JSON.parse(localStorage.getItem(STORAGE_KEYS.courses) || 'null');
+        state.courses = Array.isArray(rawCourses) && rawCourses.length ? rawCourses : [...DEFAULT_COURSES];
+      } catch {
+        state.courses = [...DEFAULT_COURSES];
+      }
+
+      try {
+        const rawRecords = JSON.parse(localStorage.getItem(STORAGE_KEYS.records) || '[]');
+        state.records = Array.isArray(rawRecords) ? rawRecords : [];
+      } catch {
+        state.records = [];
+      }
+
+      const slots = Number(localStorage.getItem(STORAGE_KEYS.slots));
+      state.slotCount = Number.isFinite(slots) && slots >= 2 && slots <= 16 ? slots : 6;
+
+      try {
+        const rawNotif = JSON.parse(localStorage.getItem(STORAGE_KEYS.notifSettings) || 'null');
+        state.notifSettings = {
+          enabled: rawNotif?.enabled !== false,
+          time: typeof rawNotif?.time === 'string' && /^\d{2}:\d{2}$/.test(rawNotif.time) ? rawNotif.time : '13:00',
+          notifyEvenIfRecorded: Boolean(rawNotif?.notifyEvenIfRecorded),
+        };
+      } catch {
+        state.notifSettings = { ...DEFAULT_NOTIF_SETTINGS };
+      }
+
+      state.lastNotifiedDate = localStorage.getItem(STORAGE_KEYS.lastNotifiedDate) || '';
+      state.selectedCourseId = state.courses[0]?.id || null;
+      syncStaffLength();
+    }
+
+    async function hydrateFromIndexedDB() {
+      const db = await openAttendanceDB();
+      if (!db) {
+        state.idbAvailable = false;
+        return;
+      }
+      state.db = db;
+      state.idbAvailable = true;
+
+      const [idbCourses, idbRecords, idbSlots, idbNotif, idbLastNotified] = await Promise.all([
+        idbGetAll(IDB_CONFIG.stores.courses),
+        idbGetAll(IDB_CONFIG.stores.records),
+        idbGetMeta('slots'),
+        idbGetMeta('notifSettings'),
+        idbGetMeta('lastNotifiedDate'),
+      ]);
+
+      const hasIdbCourses = Array.isArray(idbCourses) && idbCourses.length > 0;
+      const hasIdbRecords = Array.isArray(idbRecords) && idbRecords.length > 0;
+
+      if (hasIdbCourses || hasIdbRecords) {
+        if (hasIdbCourses) state.courses = idbCourses;
+        if (hasIdbRecords) state.records = idbRecords;
+        if (Number.isFinite(Number(idbSlots))) {
+          state.slotCount = Math.max(2, Math.min(16, Number(idbSlots)));
+        }
+        if (idbNotif && typeof idbNotif === 'object') {
+          state.notifSettings = {
+            enabled: idbNotif.enabled !== false,
+            time: typeof idbNotif.time === 'string' && /^\d{2}:\d{2}$/.test(idbNotif.time) ? idbNotif.time : '13:00',
+            notifyEvenIfRecorded: Boolean(idbNotif.notifyEvenIfRecorded),
+          };
+        }
+        if (typeof idbLastNotified === 'string') {
+          state.lastNotifiedDate = idbLastNotified;
+        }
+      } else {
+        // One-way migration from localStorage into IndexedDB
+        idbReplaceAll(IDB_CONFIG.stores.courses, state.courses);
+        idbReplaceAll(IDB_CONFIG.stores.records, state.records);
+        idbSetMeta('slots', state.slotCount);
+        idbSetMeta('notifSettings', state.notifSettings);
+        if (state.lastNotifiedDate) idbSetMeta('lastNotifiedDate', state.lastNotifiedDate);
+      }
+
+      state.selectedCourseId = state.courses[0]?.id || null;
+      syncStaffLength();
+    }
+
+    function saveCourses() {
+      try { localStorage.setItem(STORAGE_KEYS.courses, JSON.stringify(state.courses)); } catch {}
+      idbReplaceAll(IDB_CONFIG.stores.courses, state.courses);
+    }
+
+    function saveRecords() {
+      try { localStorage.setItem(STORAGE_KEYS.records, JSON.stringify(state.records)); } catch {}
+      idbReplaceAll(IDB_CONFIG.stores.records, state.records);
+    }
+
+    function saveSlotCount() {
+      try { localStorage.setItem(STORAGE_KEYS.slots, String(state.slotCount)); } catch {}
+      idbSetMeta('slots', state.slotCount);
+    }
+
+    function saveNotifSettings() {
+      try { localStorage.setItem(STORAGE_KEYS.notifSettings, JSON.stringify(state.notifSettings)); } catch {}
+      idbSetMeta('notifSettings', state.notifSettings);
+    }
+
+    function saveLastNotifiedDate(dateStr) {
+      state.lastNotifiedDate = dateStr;
+      try { localStorage.setItem(STORAGE_KEYS.lastNotifiedDate, dateStr); } catch {}
+      idbSetMeta('lastNotifiedDate', dateStr);
+    }
+
+    function syncStaffLength() {
+      if (!Array.isArray(state.staff)) state.staff = [];
+      if (state.staff.length < state.slotCount) {
+        while (state.staff.length < state.slotCount) state.staff.push(null);
+      } else if (state.staff.length > state.slotCount) {
+        state.staff.length = state.slotCount;
+      }
+    }
+
+    // ==================== NAVIGATION & RENDERING ====================
+    function setView(viewName) {
+      state.view = viewName;
+      for (const v of ['home', 'record', 'records']) {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== viewName);
+      }
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        const active = btn.dataset.nav === viewName;
+        btn.className = active
+          ? 'nav-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 text-white transition'
+          : 'nav-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition';
+      });
+
+      if (viewName === 'home') renderHome();
+      if (viewName === 'record') renderRecorder();
+      if (viewName === 'records') renderRecordsTable();
+    }
+
+    function renderHome() {
+      const today = todayISO();
+      const todayCount = state.records.filter((r) => r.date === today).length;
+      const dot = document.getElementById('todayStatusDot');
+      const label = document.getElementById('todayStatusLabel');
+
+      if (todayCount > 0) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        label.textContent = `Recorded ${todayCount} class(es) today (${today})`;
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+        label.textContent = `Today's attendance not recorded yet (${today})`;
+      }
+
+      const total = state.records.length;
+      const attended = state.records.filter((r) => r.status === 'attended').length;
+      const rate = total ? Math.round((attended / total) * 100) : 0;
+
+      document.getElementById('statTotal').textContent = String(total);
+      document.getElementById('statAttended').textContent = String(attended);
+      document.getElementById('statRate').textContent = `${rate}%`;
+      document.getElementById('statCourses').textContent = String(state.courses.length);
+
+      const listEl = document.getElementById('courseListHome');
+      listEl.innerHTML = state.courses
+        .map(
+          (c) => `
+          <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${escapeHtml(c.color)}"></span>
+            ${escapeHtml(c.name)}
+            <button type="button" data-remove-course="${escapeHtml(c.id)}" class="text-slate-400 hover:text-rose-600 ml-1" title="Remove">×</button>
+          </span>`
+        )
+        .join('');
+
+      listEl.querySelectorAll('[data-remove-course]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.removeCourse;
+          if (state.courses.length <= 1) {
+            showToast('Keep at least one course.', 'warn');
+            return;
+          }
+          state.courses = state.courses.filter((c) => c.id !== id);
+          if (state.selectedCourseId === id) state.selectedCourseId = state.courses[0]?.id || null;
+          saveCourses();
+          renderHome();
+        });
+      });
+
+      document.getElementById('notifEnabledInput').checked = state.notifSettings.enabled;
+      document.getElementById('notifTimeInput').value = state.notifSettings.time;
+      document.getElementById('notifEvenIfRecordedInput').checked = state.notifSettings.notifyEvenIfRecorded;
+      document.getElementById('storageBackendBadge').textContent = state.idbAvailable
+        ? 'DB: IndexedDB (active)'
+        : 'DB: localStorage (fallback)';
+
+      updateNotifPermissionBadge();
+    }
+
+    // ==================== RECORDER (STAFF VIEW) ====================
+    function renderRecorder() {
+      syncStaffLength();
+      const dateInput = document.getElementById('recordDateInput');
+      if (!dateInput.value) dateInput.value = todayISO();
+
+      const palette = document.getElementById('coursePalette');
+      palette.innerHTML = state.courses
+        .map((c) => {
+          const selected = c.id === state.selectedCourseId;
+          return `
+            <button type="button" draggable="true" data-course-id="${escapeHtml(c.id)}"
+              class="course-chip inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-sm ${selected ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white' : 'opacity-90 hover:opacity-100'}"
+              style="background:${escapeHtml(c.color)}">
+              <span>♪</span>
+              <span>${escapeHtml(c.name)}</span>
+            </button>`;
+        })
+        .join('');
+
+      const selectedCourse = state.courses.find((c) => c.id === state.selectedCourseId);
+      document.getElementById('selectedCourseHint').textContent = selectedCourse
+        ? `Selected: ${selectedCourse.name}`
+        : 'No course selected';
+
+      palette.querySelectorAll('[data-course-id]').forEach((chip) => {
+        const id = chip.dataset.courseId;
+        chip.addEventListener('click', () => {
+          state.selectedCourseId = id;
+          renderRecorder();
+        });
+        chip.addEventListener('dragstart', (e) => {
+          state.draggedCourseId = id;
+          e.dataTransfer.setData('text/plain', id);
+        });
+      });
+
+      const staffRow = document.getElementById('staffRow');
+      staffRow.innerHTML = state.staff
+        .map((slot, idx) => {
+          if (!slot) {
+            return `
+              <div data-slot-idx="${idx}"
+                class="staff-slot flex-1 min-w-[100px] h-28 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center text-xs text-slate-400 cursor-pointer hover:border-indigo-400">
+                <span>Slot ${idx + 1}</span>
+                <span class="text-[10px]">Drop / Tap</span>
+              </div>`;
+          }
+          const course = state.courses.find((c) => c.id === slot.courseId) || { name: slot.courseName || 'Course', color: '#4f46e5' };
+          const attended = slot.status === 'attended';
+          return `
+            <div data-slot-idx="${idx}"
+              class="staff-slot flex-1 min-w-[112px] h-28 rounded-2xl p-3 flex flex-col justify-between text-white shadow-sm cursor-pointer transition ${attended ? 'ring-2 ring-emerald-400' : 'opacity-65 border-2 border-dashed border-white/80'}"
+              style="background:${escapeHtml(course.color)}"
+              title="Click to toggle Attended / Not Attended">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider bg-black/20 px-1.5 py-0.5 rounded">#${idx + 1}</span>
+                <button type="button" data-remove-slot="${idx}" class="text-xs bg-black/25 hover:bg-black/40 rounded-md px-1.5 py-0.5">×</button>
+              </div>
+              <div class="text-xs sm:text-sm font-bold leading-tight truncate">${escapeHtml(course.name)}</div>
+              <div class="text-[11px] font-semibold">${attended ? '✓ Attended' : '✕ Not Attended'}</div>
+            </div>`;
+        })
+        .join('');
+
+      staffRow.querySelectorAll('.staff-slot').forEach((slotEl) => {
+        const idx = Number(slotEl.dataset.slotIdx);
+        slotEl.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          slotEl.classList.add('drag-over');
+        });
+        slotEl.addEventListener('dragleave', () => slotEl.classList.remove('drag-over'));
+        slotEl.addEventListener('drop', (e) => {
+          e.preventDefault();
+          slotEl.classList.remove('drag-over');
+          const courseId = e.dataTransfer.getData('text/plain') || state.draggedCourseId || state.selectedCourseId;
+          const course = state.courses.find((c) => c.id === courseId);
+          if (!course) return;
+          state.staff[idx] = { courseId: course.id, courseName: course.name, status: 'attended' };
+          renderRecorder();
+        });
+
+        slotEl.addEventListener('click', (e) => {
+          if (e.target.closest('[data-remove-slot]')) return;
+          const current = state.staff[idx];
+          if (!current) {
+            const course = state.courses.find((c) => c.id === state.selectedCourseId);
+            if (!course) return;
+            state.staff[idx] = { courseId: course.id, courseName: course.name, status: 'attended' };
+          } else {
+            current.status = current.status === 'attended' ? 'not_attended' : 'attended';
+          }
+          renderRecorder();
+        });
+      });
+
+      staffRow.querySelectorAll('[data-remove-slot]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.dataset.removeSlot);
+          state.staff[idx] = null;
+          renderRecorder();
+        });
+      });
+    }
+
+    function saveStaffRecords() {
+      const date = document.getElementById('recordDateInput').value || todayISO();
+      const placed = state.staff.filter(Boolean);
+      if (!placed.length) {
+        showToast('Drop or tap at least one course on the staff first.', 'warn');
+        return;
+      }
+
+      const newRecords = placed.map((slot) => {
+        const course = state.courses.find((c) => c.id === slot.courseId);
+        return {
+          id: uid('rec'),
+          date,
+          course: course ? course.name : slot.courseName || 'Course',
+          status: slot.status === 'not_attended' ? 'not_attended' : 'attended',
+        };
+      });
+
+      state.records = [...newRecords, ...state.records];
+      saveRecords();
+      showToast(`Saved ${newRecords.length} record(s) for ${date}.`, 'success');
+      setView('records');
+    }
+
+    // ==================== RECORDS TABLE & CSV/XLS ====================
+    function renderRecordsTable() {
+      const datalist = document.getElementById('courseDatalist');
+      datalist.innerHTML = state.courses.map((c) => `<option value="${escapeHtml(c.name)}"></option>`).join('');
+      if (!document.getElementById('manualDate').value) {
+        document.getElementById('manualDate').value = todayISO();
+      }
+
+      const query = (document.getElementById('filterQuery').value || '').trim().toLowerCase();
+      const statusFilter = document.getElementById('filterStatus').value;
+
+      const filtered = state.records.filter((r) => {
+        if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+        if (!query) return true;
+        return r.date.toLowerCase().includes(query) || r.course.toLowerCase().includes(query);
+      });
+
+      const tbody = document.getElementById('recordsTableBody');
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-500">No attendance records match.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map((r) => {
+          const attended = r.status === 'attended';
+          return `
+            <tr data-id="${escapeHtml(r.id)}">
+              <td class="py-3 px-4 font-medium whitespace-nowrap">${escapeHtml(r.date)}</td>
+              <td class="py-3 px-4">${escapeHtml(r.course)}</td>
+              <td class="py-3 px-4">
+                <button type="button" data-toggle-rec="${escapeHtml(r.id)}"
+                  class="px-2.5 py-1 rounded-full text-xs font-semibold ${attended ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'}">
+                  ${attended ? 'Attended' : 'Not Attended'}
+                </button>
+              </td>
+              <td class="py-3 px-4 text-right whitespace-nowrap">
+                <button type="button" data-edit-rec="${escapeHtml(r.id)}" class="text-xs px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">Edit</button>
+                <button type="button" data-del-rec="${escapeHtml(r.id)}" class="text-xs px-2.5 py-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50">Delete</button>
+              </td>
+            </tr>`;
+        })
+        .join('');
+
+      tbody.querySelectorAll('[data-toggle-rec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rec = state.records.find((r) => r.id === btn.dataset.toggleRec);
+          if (!rec) return;
+          rec.status = rec.status === 'attended' ? 'not_attended' : 'attended';
+          saveRecords();
+          renderRecordsTable();
+        });
+      });
+
+      tbody.querySelectorAll('[data-del-rec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.records = state.records.filter((r) => r.id !== btn.dataset.delRec);
+          saveRecords();
+          renderRecordsTable();
+          showToast('Record deleted.', 'info');
+        });
+      });
+
+      tbody.querySelectorAll('[data-edit-rec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rec = state.records.find((r) => r.id === btn.dataset.editRec);
+          if (!rec) return;
+          const nextCourse = prompt('Course name:', rec.course);
+          if (nextCourse === null) return;
+          const trimmed = nextCourse.trim();
+          if (trimmed) rec.course = trimmed;
+          saveRecords();
+          renderRecordsTable();
+          showToast('Record updated.', 'success');
+        });
+      });
+    }
+
+    function downloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function exportCSV() {
+      const header = 'date,course,status';
+      const rows = state.records.map((r) =>
+        [r.date, r.course, r.status]
+          .map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`)
+          .join(',')
+      );
+      downloadFile(`attendance-${todayISO()}.csv`, '\uFEFF' + [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+      showToast('Exported CSV.', 'success');
+    }
+
+    function exportXLS() {
+      const rows = state.records
+        .map(
+          (r) =>
+            `<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.course)}</td><td>${escapeHtml(r.status === 'attended' ? 'Attended' : 'Not Attended')}</td></tr>`
+        )
+        .join('');
+      const html = `<table><thead><tr><th>Date</th><th>Course</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`;
+      downloadFile(`attendance-${todayISO()}.xls`, html, 'application/vnd.ms-excel;charset=utf-8;');
+      showToast('Exported XLS.', 'success');
+    }
+
+    function importCSV(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const text = String(reader.result || '').replace(/^\uFEFF/, '');
+          const lines = text.split(/\r?\n/).filter(Boolean);
+          const imported = [];
+          for (let i = 0; i < lines.length; i++) {
+            const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+            if (i === 0 && cols[0]?.toLowerCase() === 'date') continue;
+            if (cols.length >= 2 && cols[0] && cols[1]) {
+              const statusRaw = (cols[2] || '').toLowerCase();
+              imported.push({
+                id: uid('rec'),
+                date: cols[0],
+                course: cols[1],
+                status: statusRaw.includes('not') || statusRaw === '0' ? 'not_attended' : 'attended',
+              });
+            }
+          }
+          if (!imported.length) {
+            showToast('No valid rows found in CSV.', 'warn');
+            return;
+          }
+          state.records = [...imported, ...state.records];
+          saveRecords();
+          renderRecordsTable();
+          showToast(`Imported ${imported.length} record(s).`, 'success');
+        } catch {
+          showToast('Failed to parse CSV.', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // ==================== NOTIFICATIONS & SCHEDULER ====================
+    function updateNotifPermissionBadge() {
+      const badge = document.getElementById('notifPermBadge');
+      if (!('Notification' in window)) {
+        badge.textContent = 'Unsupported';
+        return;
+      }
+      const perm = Notification.permission;
+      badge.textContent = perm === 'granted' ? 'Allowed' : perm === 'denied' ? 'Blocked' : 'Default';
+    }
+
+    async function requestNotificationPermission() {
+      if (!('Notification' in window)) {
+        showToast('Browser notifications are not supported here.', 'warn');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      updateNotifPermissionBadge();
+      showToast(`Notification permission: ${perm}`, perm === 'granted' ? 'success' : 'warn');
+    }
+
+    function showReminderBanner(text) {
+      document.getElementById('reminderBannerText').textContent = text;
+      document.getElementById('reminderBanner').classList.remove('hidden');
+    }
+
+    async function triggerAttendanceNotification({ isTest = false } = {}) {
+      const today = todayISO();
+      const title = 'StaffAttend Reminder';
+      const body = isTest
+        ? 'Test alert: ready to record today’s class attendance.'
+        : `It's ${state.notifSettings.time} — time to record today's attendance.`;
+
+      let deliveredNative = false;
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          if (state.swRegistration && typeof state.swRegistration.showNotification === 'function') {
+            await state.swRegistration.showNotification(title, {
+              body,
+              tag: isTest ? 'staffattend-test' : `staffattend-${today}`,
+              renotify: true,
+              data: { action: 'record' },
+            });
+            deliveredNative = true;
+          } else {
+            const n = new Notification(title, {
+              body,
+              tag: isTest ? 'staffattend-test' : `staffattend-${today}`,
+            });
+            n.onclick = () => {
+              window.focus();
+              setView('record');
+              n.close();
+            };
+            deliveredNative = true;
+          }
+        } catch {
+          deliveredNative = false;
+        }
+      }
+
+      if (!deliveredNative) {
+        showReminderBanner(body);
+      }
+    }
+
+    function checkSchedule() {
+      if (!state.notifSettings.enabled) return;
+      const today = todayISO();
+      if (state.lastNotifiedDate === today) return;
+
+      const [targetH, targetM] = (state.notifSettings.time || '13:00').split(':').map(Number);
+      const now = new Date();
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      const targetMinutes = (Number.isFinite(targetH) ? targetH : 13) * 60 + (Number.isFinite(targetM) ? targetM : 0);
+
+      if (nowMinutes < targetMinutes) return;
+
+      const hasTodayRecords = state.records.some((r) => r.date === today);
+      if (hasTodayRecords && !state.notifSettings.notifyEvenIfRecorded) return;
+
+      saveLastNotifiedDate(today);
+      triggerAttendanceNotification({ isTest: false });
+    }
+
+    function startScheduler() {
+      if (state.schedulerIntervalId) clearInterval(state.schedulerIntervalId);
+      checkSchedule();
+      state.schedulerIntervalId = setInterval(checkSchedule, 15000);
+      window.addEventListener('focus', checkSchedule);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkSchedule();
+      });
+    }
+
+    function registerInlinePwaFallback() {
+      if (!('serviceWorker' in navigator)) return;
+      const isSecure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      if (!isSecure) return;
+
+      const swCode = `
+        self.addEventListener('notificationclick', (event) => {
+          event.notification.close();
+          const scopeUrl = self.registration?.scope || './';
+          event.waitUntil(
+            clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+              for (const client of list) {
+                if ('focus' in client) return client.focus();
+              }
+              return clients.openWindow(scopeUrl);
+            })
+          );
+        });
+      `;
+      try {
+        const blob = new Blob([swCode], { type: 'application/javascript' });
+        const url = URL.createObjectURL(blob);
+        navigator.serviceWorker
+          .register(url)
+          .then((reg) => {
+            state.swRegistration = reg;
+          })
+          .catch(() => {})
+          .finally(() => setTimeout(() => URL.revokeObjectURL(url), 5000));
+      } catch {}
+    }
+
+    // ==================== EVENTS ====================
+    function initEvents() {
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setView(btn.dataset.nav));
+      });
+      document.getElementById('brandHomeBtn').addEventListener('click', () => setView('home'));
+      document.getElementById('homeRecordBtn').addEventListener('click', () => setView('record'));
+      document.getElementById('homeSeeBtn').addEventListener('click', () => setView('records'));
+      document.getElementById('homeExportCsvBtn').addEventListener('click', exportCSV);
+      document.getElementById('exportCsvBtn').addEventListener('click', exportCSV);
+      document.getElementById('exportXlsBtn').addEventListener('click', exportXLS);
+
+      document.getElementById('bannerRecordBtn').addEventListener('click', () => {
+        document.getElementById('reminderBanner').classList.add('hidden');
+        setView('record');
+      });
+      document.getElementById('bannerDismissBtn').addEventListener('click', () => {
+        document.getElementById('reminderBanner').classList.add('hidden');
+      });
+
+      document.getElementById('addCourseForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('courseNameInput');
+        const color = document.getElementById('courseColorInput').value;
+        const name = input.value.trim();
+        if (!name) return;
+        const course = { id: uid('c'), name, color };
+        state.courses.push(course);
+        state.selectedCourseId = course.id;
+        saveCourses();
+        input.value = '';
+        renderHome();
+        showToast(`Added ${name}.`, 'success');
+      });
+
+      document.getElementById('resetCoursesBtn').addEventListener('click', () => {
+        state.courses = [...DEFAULT_COURSES];
+        state.selectedCourseId = state.courses[0]?.id || null;
+        saveCourses();
+        renderHome();
+        showToast('Restored default courses.', 'info');
+      });
+
+      document.getElementById('notifEnabledInput').addEventListener('change', (e) => {
+        state.notifSettings.enabled = e.target.checked;
+        saveNotifSettings();
+      });
+      document.getElementById('notifTimeInput').addEventListener('change', (e) => {
+        if (/^\d{2}:\d{2}$/.test(e.target.value)) {
+          state.notifSettings.time = e.target.value;
+          saveNotifSettings();
+          showToast(`Daily reminder set to ${e.target.value}.`, 'info');
+        }
+      });
+      document.getElementById('notifEvenIfRecordedInput').addEventListener('change', (e) => {
+        state.notifSettings.notifyEvenIfRecorded = e.target.checked;
+        saveNotifSettings();
+      });
+      document.getElementById('requestPermBtn').addEventListener('click', requestNotificationPermission);
+      document.getElementById('testNotifBtn').addEventListener('click', () => triggerAttendanceNotification({ isTest: true }));
+
+      document.getElementById('addSlotBtn').addEventListener('click', () => {
+        state.slotCount = Math.min(16, state.slotCount + 1);
+        saveSlotCount();
+        renderRecorder();
+      });
+      document.getElementById('removeSlotBtn').addEventListener('click', () => {
+        state.slotCount = Math.max(2, state.slotCount - 1);
+        saveSlotCount();
+        renderRecorder();
+      });
+      document.getElementById('clearStaffBtn').addEventListener('click', () => {
+        state.staff = Array.from({ length: state.slotCount }, () => null);
+        renderRecorder();
+      });
+      document.getElementById('saveStaffBtn').addEventListener('click', saveStaffRecords);
+
+      document.getElementById('manualRecordForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const date = document.getElementById('manualDate').value || todayISO();
+        const course = document.getElementById('manualCourse').value.trim();
+        const status = document.getElementById('manualStatus').value;
+        if (!course) return;
+        state.records.unshift({ id: uid('rec'), date, course, status });
+        saveRecords();
+        document.getElementById('manualCourse').value = '';
+        renderRecordsTable();
+        showToast('Record added.', 'success');
+      });
+
+      document.getElementById('filterQuery').addEventListener('input', renderRecordsTable);
+      document.getElementById('filterStatus').addEventListener('change', renderRecordsTable);
+      document.getElementById('clearAllRecordsBtn').addEventListener('click', () => {
+        if (!state.records.length) return;
+        state.records = [];
+        saveRecords();
+        renderRecordsTable();
+        showToast('All records deleted.', 'warn');
+      });
+
+      document.getElementById('importCsvInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) importCSV(file);
+        e.target.value = '';
+      });
+    }
+
+    // ==================== BOOT ====================
+    window.addEventListener('DOMContentLoaded', async () => {
+      loadStateFromLocalStorage();
+      await hydrateFromIndexedDB();
+      initEvents();
+      registerInlinePwaFallback();
+      startScheduler();
+      setView('home');
+    });
+  </script>
+</body>
+</html>
